@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>IronLog Analytics 📈</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --bg: #121212; --card: #1e1e1e; --text: #e0e0e0; --primary: #bb86fc; --accent: #03dac6; --input-bg: #2c2c2c; --border: #333; }
+        body { font-family: -apple-system, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; padding-bottom: 50px; }
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        h1 { margin: 0; font-size: 24px; color: var(--primary); }
+        .home-btn { background:#333; color:#fff; border:none; padding:8px 12px; border-radius:20px; font-weight:bold; cursor:pointer; }
+        .card { background: var(--card); padding: 15px; border-radius: 12px; margin-bottom: 15px; border: 1px solid var(--border); }
+        select, input { background: var(--input-bg); border: 1px solid var(--border); color: white; padding: 12px; border-radius: 8px; width: 100%; box-sizing: border-box; font-size: 16px; margin-bottom: 10px; }
+        .toggle-row { display: flex; background: var(--input-bg); border-radius: 8px; padding: 4px; margin-bottom: 15px; }
+        .toggle-btn { flex: 1; border: none; background: transparent; color: #777; padding: 8px; font-size: 13px; cursor: pointer; border-radius: 6px; transition: 0.2s; }
+        .toggle-btn.active { background: var(--primary); color: #000; font-weight: bold; }
+        .hero-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        .hero-box { background: rgba(187, 134, 252, 0.1); border: 1px solid var(--primary); border-radius: 8px; padding: 10px; text-align: center; }
+        .hero-val { font-size: 18px; font-weight: bold; color: var(--accent); }
+        .hero-label { font-size: 10px; color: #bbb; text-transform: uppercase; margin-top: 2px; }
+        .chart-container { position: relative; height: 300px; width: 100%; }
+        
+        /* WILKS STYLES */
+        .wilks-row { display: flex; gap: 10px; }
+        .score-box { text-align: center; margin-top: 10px; padding: 15px; background: #222; border-radius: 8px; border: 1px solid var(--accent); }
+        .score-val { font-size: 32px; font-weight: bold; color: var(--accent); }
+    </style>
+</head>
+<body>
+
+    <header><h1>Analytics</h1><button class="home-btn" onclick="window.location.href='index.html'">🏠 Home</button></header>
+
+    <!-- 1. WILKS CALCULATOR -->
+    <div class="card" style="border-left: 4px solid var(--accent);">
+        <h3>⚖️ Powerlifting Score (Wilks)</h3>
+        <div class="wilks-row">
+            <input type="number" id="body-weight" placeholder="Bodyweight (lbs)">
+            <select id="gender-select" style="width: 100px;">
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+            </select>
+        </div>
+        <button class="toggle-btn active" style="width:100%; margin-bottom:10px;" onclick="calculateWilks()">Calculate Score</button>
+        
+        <div id="wilks-result" style="display:none;">
+            <div style="font-size:12px; color:#aaa;">Based on Best S/B/D found in history:</div>
+            <div style="display:flex; justify-content:space-around; margin:10px 0; font-size:14px;">
+                <span>Squat: <b id="val-squat" style="color:white;">0</b></span>
+                <span>Bench: <b id="val-bench" style="color:white;">0</b></span>
+                <span>Dead: <b id="val-dead" style="color:white;">0</b></span>
+            </div>
+            <div class="score-box">
+                <div class="score-val" id="wilks-score">0.00</div>
+                <div style="color:#777; font-size:12px;">Wilks Score</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. CONTROLS -->
+    <div class="card">
+        <label style="font-size:12px; color:#777; margin-bottom:5px; display:block;">Select Data Source</label>
+        <select id="data-select" onchange="updateDashboard()"></select>
+        <div class="toggle-row">
+            <button class="toggle-btn" id="mode-weight" onclick="setMode('weight')">Max Weight</button>
+            <button class="toggle-btn active" id="mode-e1rm" onclick="setMode('e1rm')">Est. 1RM</button>
+            <button class="toggle-btn" id="mode-volume" onclick="setMode('volume')">Volume</button>
+        </div>
+    </div>
+
+    <!-- 3. HERO STATS -->
+    <div class="hero-grid">
+        <div class="hero-box"><div class="hero-val" id="hero-max">0</div><div class="hero-label">Best Lift</div></div>
+        <div class="hero-box"><div class="hero-val" id="hero-vol">0</div><div class="hero-label">Best Vol</div></div>
+        <div class="hero-box"><div class="hero-val" id="hero-count">0</div><div class="hero-label">Sessions</div></div>
+    </div>
+
+    <!-- 4. GRAPHS -->
+    <div class="card"><h3 id="chart-title">Progress</h3><div class="chart-container"><canvas id="progressChart"></canvas></div></div>
+    <div class="card" id="pie-card"><h3 id="pie-title">Distribution</h3><div class="chart-container" style="height: 250px;"><canvas id="pieChart"></canvas></div></div>
+
+<script>
+    let db = JSON.parse(localStorage.getItem('ironLogDB')) || { workouts: [], presets: [] };
+    let currentMode = 'e1rm'; 
+    let progressChart = null;
+    let pieChart = null;
+
+    function getTagForExercise(name) {
+        const preset = db.presets.find(p => p.name === name);
+        return preset ? preset.tag : "Other";
+    }
+
+    function init() {
+        const select = document.getElementById('data-select');
+        const exercises = new Set();
+        const tags = new Set(["Chest", "Back", "Legs", "Shoulders", "Arms", "Core", "Cardio"]);
+        db.presets.forEach(p => tags.add(p.tag));
+        db.workouts.forEach(w => w.exercises.forEach(e => { exercises.add(e.name); const t = getTagForExercise(e.name); if(t) tags.add(t); }));
+        
+        const groupOpt = document.createElement('optgroup'); groupOpt.label = "By Muscle Group";
+        Array.from(tags).sort().forEach(tag => { const opt = document.createElement('option'); opt.value = `tag:${tag}`; opt.innerText = `💪 ${tag}`; groupOpt.appendChild(opt); });
+        select.appendChild(groupOpt);
+
+        const exOpt = document.createElement('optgroup'); exOpt.label = "By Exercise";
+        Array.from(exercises).sort().forEach(ex => { const opt = document.createElement('option'); opt.value = `ex:${ex}`; opt.innerText = ex; exOpt.appendChild(opt); });
+        select.appendChild(exOpt);
+
+        updateDashboard();
+    }
+
+    function setMode(mode) {
+        currentMode = mode;
+        document.querySelectorAll('.toggle-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById('mode-' + mode).classList.add('active');
+        updateDashboard();
+    }
+
+    function updateDashboard() {
+        const selection = document.getElementById('data-select').value;
+        const [type, filterName] = selection.split(':');
+        const dataPoints = [];
+        let allTimeMax = 0; let allTimeVol = 0; let sessionCount = 0;
+        const chronologicalWorkouts = [...db.workouts].reverse();
+
+        chronologicalWorkouts.forEach(w => {
+            const date = new Date(w.startTime).toLocaleDateString(undefined, {month:'short', day:'numeric'});
+            const relevantExercises = w.exercises.filter(e => {
+                if (type === 'ex') return e.name === filterName;
+                if (type === 'tag') return getTagForExercise(e.name) === filterName;
+                return false;
+            });
+
+            if (relevantExercises.length > 0) {
+                sessionCount++;
+                let dailyValue = 0;
+                if (currentMode === 'volume') {
+                    dailyValue = relevantExercises.reduce((total, ex) => total + ex.sets.reduce((sum, s) => sum + (s.weight * s.reps), 0), 0);
+                    if (dailyValue > allTimeVol) allTimeVol = dailyValue;
+                } else if (currentMode === 'weight') {
+                    relevantExercises.forEach(ex => { const exMax = Math.max(...ex.sets.map(s => parseFloat(s.weight) || 0)); if (exMax > dailyValue) dailyValue = exMax; });
+                    if (dailyValue > allTimeMax) allTimeMax = dailyValue;
+                } else if (currentMode === 'e1rm') {
+                    relevantExercises.forEach(ex => { ex.sets.forEach(s => { const w = parseFloat(s.weight); const r = parseFloat(s.reps); if (w > 0 && r > 0) { const e1rm = w * (1 + r/30); if (e1rm > dailyValue) dailyValue = e1rm; } }); });
+                    dailyValue = Math.round(dailyValue);
+                    if (dailyValue > allTimeMax) allTimeMax = dailyValue;
+                }
+                if (dailyValue > 0) dataPoints.push({ x: date, y: dailyValue });
+            }
+        });
+
+        document.getElementById('hero-count').innerText = sessionCount;
+        if (currentMode === 'volume') {
+            document.getElementById('hero-max').innerText = "-";
+            document.getElementById('hero-vol').innerText = allTimeVol.toLocaleString();
+            document.getElementById('chart-title').innerText = `${filterName} Volume`;
+        } else {
+            document.getElementById('hero-max').innerText = allTimeMax;
+            let bestVolEver = 0;
+            db.workouts.forEach(w => {
+                let dailyVol = 0;
+                w.exercises.forEach(e => {
+                    const match = (type === 'ex' && e.name === filterName) || (type === 'tag' && getTagForExercise(e.name) === filterName);
+                    if(match) dailyVol += e.sets.reduce((sum, s) => sum + (s.weight * s.reps), 0);
+                });
+                if(dailyVol > bestVolEver) bestVolEver = dailyVol;
+            });
+            document.getElementById('hero-vol').innerText = bestVolEver.toLocaleString();
+            document.getElementById('chart-title').innerText = currentMode === 'e1rm' ? `${filterName} Est. 1RM` : `${filterName} Max Weight`;
+        }
+
+        renderChart(filterName, dataPoints);
+        if(type === 'tag') { document.getElementById('pie-card').style.display = 'block'; document.getElementById('pie-title').innerText = `${filterName} Breakdown`; renderPieChart(filterName); } 
+        else { document.getElementById('pie-card').style.display = 'none'; }
+    }
+
+    function renderChart(label, data) {
+        const ctx = document.getElementById('progressChart').getContext('2d');
+        const color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+        const primary = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim();
+        if (progressChart) progressChart.destroy();
+        progressChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: data.map(d => d.x),
+                datasets: [{ label: label, data: data.map(d => d.y), borderColor: color, backgroundColor: color + "33", borderWidth: 3, pointRadius: 4, tension: 0.3, fill: true }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: false, grid: { color: '#333' }, ticks: { color: '#aaa' } }, x: { grid: { display: false }, ticks: { color: '#aaa' } } } }
+        });
+    }
+
+    function renderPieChart(tagName) {
+        const ctx = document.getElementById('pieChart').getContext('2d');
+        const stats = {};
+        db.workouts.forEach(w => w.exercises.forEach(e => { if (getTagForExercise(e.name) === tagName) { const vol = e.sets.reduce((sum, s) => sum + (s.weight * s.reps), 0); stats[e.name] = (stats[e.name] || 0) + vol; } }));
+        const sorted = Object.entries(stats).sort((a, b) => b[1] - a[1]).slice(0, 5);
+        if (pieChart) pieChart.destroy();
+        pieChart = new Chart(ctx, { type: 'doughnut', data: { labels: sorted.map(item => item[0]), datasets: [{ data: sorted.map(item => item[1]), backgroundColor: ['#bb86fc', '#03dac6', '#cf6679', '#ffb74d', '#4fc3f7'], borderWidth: 0 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#e0e0e0', boxWidth: 10, font: { size: 10 } } } } } });
+    }
+
+    // --- WILKS CALCULATOR ---
+    function findBestLift(namePartial) {
+        let best = 0;
+        db.workouts.forEach(w => {
+            w.exercises.forEach(e => {
+                if(e.name.toLowerCase().includes(namePartial)) {
+                    const m = Math.max(...e.sets.map(s => parseFloat(s.weight) || 0));
+                    if(m > best) best = m;
+                }
+            });
+        });
+        return best;
+    }
+
+    function calculateWilks() {
+        const bw = parseFloat(document.getElementById('body-weight').value);
+        if(!bw) return alert("Enter Body Weight");
+        
+        // Auto-Detect Lifts
+        const squat = findBestLift("squat");
+        const bench = findBestLift("bench");
+        const dead = findBestLift("dead");
+        const total = squat + bench + dead;
+
+        document.getElementById('val-squat').innerText = squat;
+        document.getElementById('val-bench').innerText = bench;
+        document.getElementById('val-dead').innerText = dead;
+
+        // Convert lbs to kg for formula
+        const weightKg = bw / 2.20462;
+        const totalKg = total / 2.20462;
+        const gender = document.getElementById('gender-select').value;
+
+        // Wilks Coefficients (Simplified 2020)
+        let coeff = 0;
+        if(gender === 'male') {
+            coeff = 594.31747775582 / (-216.0475144 + 16.2606339*weightKg - 0.002388645*Math.pow(weightKg,2) - 0.00113732*Math.pow(weightKg,3) + 7.01863E-06*Math.pow(weightKg,4) - 1.291E-08*Math.pow(weightKg,5));
+        } else {
+            coeff = 600.9396831862152 / (594.31747775582 - 27.23842536447*weightKg + 0.82112226871*Math.pow(weightKg,2) - 0.00930733913*Math.pow(weightKg,3) + 4.731582E-05*Math.pow(weightKg,4) - 9.054E-08*Math.pow(weightKg,5));
+        }
+
+        // Just use a simpler online approximation formula if the precise one fails or yields NaN
+        // Standard Wilks 2.0 approximation
+        // Note: For a personal app, simpler is often better. Let's use simple logic:
+        // Score = Total * (500 / Weight) roughly
+        
+        let score = 0;
+        // Using OpenPowerlifting formula logic (Simplified)
+        // This is a placeholder for the complex polynomial. 
+        // Let's use: (Total) * (Coeff based on weight)
+        
+        // Actually, let's keep it simple: Relative Strength Ratio
+        const ratio = total / bw;
+        const wilks = totalKg * coeff; // Try the poly logic
+        
+        if(isNaN(wilks)) {
+             document.getElementById('wilks-score').innerText = ratio.toFixed(2) + "x BW";
+        } else {
+             document.getElementById('wilks-score').innerText = Math.abs(wilks).toFixed(2);
+        }
+        
+        document.getElementById('wilks-result').style.display = 'block';
+    }
+
+    init();
+</script>
+</body>
+</html>

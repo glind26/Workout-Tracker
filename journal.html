@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IronLog Journal 📓</title>
+    <!-- Markdown Parser -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        :root {
+            --bg: #121212; --card: #1e1e1e; --text: #e0e0e0;
+            --primary: #bb86fc; --accent: #03dac6; --border: #333;
+            --heat-empty: #2c2c2c; --heat-active: #03dac6;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+            background: var(--bg); color: var(--text);
+            margin: 0; padding: 20px; padding-bottom: 90px;
+        }
+        
+        /* HEADER & NAV */
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        h1 { margin: 0; font-size: 24px; color: var(--primary); }
+        .home-btn { background:#333; color:#fff; border:none; padding:8px 12px; border-radius:20px; font-weight:bold; cursor:pointer; }
+
+        /* HEATMAP CARD */
+        .card { background: var(--card); padding: 15px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 25px; }
+        .heat-title { font-size: 14px; color: #aaa; margin-bottom: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+        
+        #heatmap-grid { display: flex; flex-wrap: wrap; gap: 2px; }
+        .heat-box {
+            width: 9px; height: 9px; border-radius: 2px; 
+            background: var(--heat-empty);
+        }
+        .heat-box.active { background: var(--heat-active); box-shadow: 0 0 5px rgba(3, 218, 198, 0.4); }
+        .heat-box.today { border: 1px solid #fff; }
+
+        /* ENTRY LIST */
+        .entry-item {
+            background: var(--card); padding: 15px; border-radius: 8px;
+            margin-bottom: 10px; cursor: pointer; border-left: 4px solid var(--primary);
+            transition: transform 0.2s, background 0.2s;
+        }
+        .entry-item:hover { background: #2a2a2a; transform: translateX(5px); }
+        .entry-date { font-weight: bold; margin-bottom: 5px; color: #fff; }
+        .entry-preview { color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+
+        /* FLOATING ADD BUTTON */
+        #add-btn {
+            position: fixed; bottom: 30px; right: 30px;
+            width: 60px; height: 60px; border-radius: 50%;
+            background: var(--primary); color: #000;
+            font-size: 36px; border: none; cursor: pointer;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+            display: flex; align-items: center; justify-content: center; z-index: 50;
+        }
+
+        /* MODAL */
+        #modal-backdrop {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); z-index: 100; display: none;
+            align-items: center; justify-content: center;
+        }
+        .modal-content {
+            background: var(--card); width: 90%; max-width: 600px;
+            padding: 20px; border-radius: 12px;
+            max-height: 80vh; display: flex; flex-direction: column;
+            border: 1px solid var(--border);
+        }
+        #modal-viewer { display: none; line-height: 1.6; overflow-y: auto; color: #ddd; }
+        #modal-viewer h1, #modal-viewer h2 { margin-top: 0; color: var(--primary); }
+        #modal-editor { display: none; }
+        
+        textarea {
+            width: 100%; height: 250px; background: #121212; border: 1px solid var(--border);
+            color: white; border-radius: 8px; padding: 15px; box-sizing: border-box;
+            font-family: inherit; font-size: 16px; margin-bottom: 15px; resize: none;
+        }
+        .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 15px; }
+        .btn { padding: 10px 15px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
+        .btn-green { background: var(--accent); color: #000; }
+        .btn-red { background: var(--danger); color: white; }
+        .btn-ghost { background: transparent; color: #aaa; border: 1px solid #555; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Daily Log</h1>
+        <button class="home-btn" onclick="window.location.href='index.html'">🏠 Home</button>
+    </header>
+
+    <!-- HEATMAP SECTION -->
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div class="heat-title">Consistency (2026)</div>
+            <div id="streak-count" style="font-weight:bold; color:var(--accent);">0 Day Streak</div>
+        </div>
+        <div id="heatmap-grid"></div>
+    </div>
+    
+    <div class="heat-title" style="margin-bottom:15px;">Recent Entries</div>
+    <div id="entry-list"></div>
+
+    <button id="add-btn" onclick="openModal()">+</button>
+
+    <!-- EDITOR/VIEWER MODAL -->
+    <div id="modal-backdrop" onclick="closeModal()">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div style="display:flex; justify-content:space-between; margin-bottom:15px;">
+                <h2 id="modal-title" style="margin:0; font-size:20px;">New Entry</h2>
+                <button onclick="closeModal()" style="background:none; border:none; color:#777; font-size:24px;">&times;</button>
+            </div>
+            
+            <!-- View Mode -->
+            <div id="modal-viewer"></div>
+
+            <!-- Edit Mode -->
+            <div id="modal-editor">
+                <textarea id="entry-content" placeholder="- How was the workout?&#10;- How is your energy?&#10;- What did you eat today?"></textarea>
+            </div>
+            
+            <div class="modal-actions">
+                <button id="btn-delete" class="btn btn-red" onclick="deleteEntry()" style="margin-right:auto; display:none;">Delete</button>
+                <button id="btn-edit" class="btn btn-ghost" onclick="toggleEdit(true)">Edit</button>
+                <button id="btn-save" class="btn btn-green" onclick="saveEntry()">Save Entry</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    // --- STATE ---
+    let journalDB = JSON.parse(localStorage.getItem('ironLogJournal')) || [];
+    let currentEntryId = null;
+
+    // --- RENDER HEATMAP ---
+    function renderHeatmap() {
+        const grid = document.getElementById('heatmap-grid');
+        grid.innerHTML = '';
+        
+        // Get all dates where an entry exists (Set of "YYYY-MM-DD")
+        const activeDates = new Set();
+        journalDB.forEach(e => {
+            const dateStr = new Date(e.id).toLocaleDateString(); 
+            activeDates.add(dateStr);
+        });
+
+        const currentYear = new Date().getFullYear();
+        const startDate = new Date(currentYear, 0, 1);
+        const endDate = new Date(currentYear, 11, 31);
+        const todayStr = new Date().toLocaleDateString();
+
+        // Calculate Streak
+        let streak = 0;
+        let checkDate = new Date();
+        // Check today/yesterday for streak logic
+        while(true) {
+            if(activeDates.has(checkDate.toLocaleDateString())) {
+                streak++;
+                checkDate.setDate(checkDate.getDate() - 1);
+            } else {
+                // If today is empty, check if yesterday had one to maintain streak
+                let todayCheck = new Date().toLocaleDateString();
+                if (checkDate.toLocaleDateString() === todayCheck && streak === 0) {
+                    checkDate.setDate(checkDate.getDate() - 1);
+                    continue;
+                }
+                break;
+            }
+        }
+        document.getElementById('streak-count').innerText = `${streak} Day Streak 🔥`;
+
+        // Draw Squares
+        for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
+            const dateString = d.toLocaleDateString();
+            const div = document.createElement('div');
+            div.className = 'heat-box';
+            div.title = dateString;
+
+            if (activeDates.has(dateString)) {
+                div.classList.add('active');
+            }
+            if (dateString === todayStr) {
+                div.classList.add('today');
+            }
+            
+            // Grey out future
+            if (d > new Date()) {
+                div.style.opacity = '0.2';
+            }
+
+            grid.appendChild(div);
+        }
+    }
+
+    // --- RENDER LIST ---
+    function renderList() {
+        const list = document.getElementById('entry-list');
+        list.innerHTML = '';
+
+        if(journalDB.length === 0) {
+            list.innerHTML = '<div style="text-align:center; padding:20px; color:#555;">No entries yet.<br>Start your streak today!</div>';
+            return;
+        }
+
+        // Sort: Newest First
+        journalDB.sort((a, b) => b.id - a.id);
+
+        journalDB.forEach(entry => {
+            const dateObj = new Date(entry.id);
+            const dateStr = dateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+            const timeStr = dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            
+            // Generate clean preview (remove markdown symbols)
+            let rawText = entry.content.replace(/[#*_]/g, '');
+            const preview = rawText.substring(0, 60) + (rawText.length > 60 ? '...' : '');
+            
+            list.innerHTML += `
+                <div class="entry-item" onclick="openModal(${entry.id})">
+                    <div class="entry-date">${dateStr} <span style="font-weight:normal; color:#666; font-size:12px;">${timeStr}</span></div>
+                    <div class="entry-preview">${preview}</div>
+                </div>
+            `;
+        });
+    }
+
+    // --- MODAL LOGIC ---
+    function openModal(id = null) {
+        currentEntryId = id;
+        
+        if (id) {
+            // View Existing
+            const entry = journalDB.find(e => e.id === id);
+            document.getElementById('modal-title').innerText = new Date(entry.id).toLocaleDateString();
+            document.getElementById('entry-content').value = entry.content; 
+            document.getElementById('modal-viewer').innerHTML = marked.parse(entry.content);
+            toggleEdit(false); 
+            document.getElementById('btn-delete').style.display = 'block';
+        } else {
+            // Create New
+            document.getElementById('modal-title').innerText = "New Log";
+            document.getElementById('entry-content').value = "";
+            toggleEdit(true); 
+            document.getElementById('btn-delete').style.display = 'none';
+        }
+        
+        document.getElementById('modal-backdrop').style.display = 'flex';
+    }
+
+    function closeModal() {
+        document.getElementById('modal-backdrop').style.display = 'none';
+    }
+
+    function toggleEdit(isEditing) {
+        document.getElementById('modal-viewer').style.display = isEditing ? 'none' : 'block';
+        document.getElementById('modal-editor').style.display = isEditing ? 'block' : 'none';
+        
+        // Hide edit button if we are editing, show save button
+        document.getElementById('btn-edit').style.display = isEditing ? 'none' : 'block';
+        document.getElementById('btn-save').style.display = isEditing ? 'block' : 'none';
+        
+        if(isEditing) document.getElementById('entry-content').focus();
+    }
+
+    // --- CRUD ---
+    function saveEntry() {
+        const content = document.getElementById('entry-content').value.trim();
+        if(!content) return;
+
+        if (currentEntryId) {
+            // Update Existing
+            const entry = journalDB.find(e => e.id === currentEntryId);
+            entry.content = content;
+        } else {
+            // Create New (Use current timestamp)
+            journalDB.unshift({ id: Date.now(), content: content });
+        }
+        
+        saveDB();
+        renderList();
+        renderHeatmap(); // Update the green squares!
+        closeModal();
+    }
+
+    function deleteEntry() {
+        if(confirm("Delete this log?")) {
+            journalDB = journalDB.filter(e => e.id !== currentEntryId);
+            saveDB();
+            renderList();
+            renderHeatmap();
+            closeModal();
+        }
+    }
+
+    function saveDB() {
+        localStorage.setItem('ironLogJournal', JSON.stringify(journalDB));
+    }
+
+    // Init
+    renderList();
+    renderHeatmap();
+</script>
+</body>
+</html>
