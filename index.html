@@ -246,6 +246,8 @@
         <h1>Settings</h1>
         <div class="card">
             <h3>Data Management</h3>
+            <p style="color:#999;font-size:13px;line-height:1.5;">Back up your complete IronLog data, including workout history, exercise library, routines, and journal entries. Keep the downloaded file somewhere safe.</p>
+            <button class="btn btn-outline" onclick="exportIronLogData()">⬇️ Export All IronLog Data</button>
             <button class="btn btn-danger" onclick="clearData()">⚠️ Factory Reset</button>
         </div>
     </div>
@@ -729,6 +731,17 @@
         link.download = 'ironlog-receipt.png';
         link.href = document.getElementById('receipt-canvas').toDataURL();
         link.click();
+    }
+
+    function exportIronLogData() {
+        const backup = { format: "ironlog-full-backup", version: 1, exportedAt: new Date().toISOString(),
+            data: { ironLogDB: db, ironLogJournal: JSON.parse(localStorage.getItem('ironLogJournal') || '[]') } };
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob), link = document.createElement('a');
+        link.href = url; link.download = 'ironlog-full-backup-' + new Date().toISOString().slice(0,10) + '.json';
+        document.body.appendChild(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        alert('Full IronLog backup exported. Keep this JSON file safe for importing into Operator Nutrition.');
     }
 
     function clearData() { if(confirm("Delete all?")) { localStorage.removeItem('ironLogDB'); location.reload(); } }
